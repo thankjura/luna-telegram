@@ -44,12 +44,12 @@ class TelegramMessageFormatterTest {
 
         IssueNotificationItem e1 = new IssueNotificationItem(
                 1L, "core.issue.updated", updated, List.of(alice), Instant.now(),
-                null, 10L, 1L, "PRJ-1", "Fix <XSS> & bug", "https://luna.test/browse/PRJ-1",
+                null, 10L, 1L, "PRJ-1", "Fix <XSS> & bug", "https://luna.test/view/PRJ-1",
                 List.of(new NotificationFieldChange("status", "Status", "Open", "In Progress")),
                 null, null, NotificationDelivery.DIGEST, null, null, null, Map.of());
         IssueNotificationItem e2 = new IssueNotificationItem(
                 2L, "core.issue.commented", commented, List.of(alice), Instant.now(),
-                null, 10L, 1L, "PRJ-1", "Fix <XSS> & bug", "https://luna.test/browse/PRJ-1",
+                null, 10L, 1L, "PRJ-1", "Fix <XSS> & bug", "https://luna.test/view/PRJ-1",
                 List.of(), new NotificationComment(55L, alice, "Check <b>this</b>", Instant.now()), null,
                 NotificationDelivery.DIGEST, null, null, null, Map.of());
 
@@ -85,9 +85,9 @@ class TelegramMessageFormatterTest {
         FilterSubscriptionNotification sub = new FilterSubscriptionNotification(
                 1L, "Open Bugs", 9L, "Bugs", "https://luna.test/issues?filter=9", 5,
                 List.of(
-                        new FilterSubscriptionNotification.IssueSummary(1L, "BUG-1", "One", "https://luna.test/browse/BUG-1"),
-                        new FilterSubscriptionNotification.IssueSummary(2L, "BUG-2", "Two", "https://luna.test/browse/BUG-2"),
-                        new FilterSubscriptionNotification.IssueSummary(3L, "BUG-3", "Three", "https://luna.test/browse/BUG-3")
+                        new FilterSubscriptionNotification.IssueSummary(1L, "BUG-1", "One", "https://luna.test/view/BUG-1"),
+                        new FilterSubscriptionNotification.IssueSummary(2L, "BUG-2", "Two", "https://luna.test/view/BUG-2"),
+                        new FilterSubscriptionNotification.IssueSummary(3L, "BUG-3", "Three", "https://luna.test/view/BUG-3")
                 ));
 
         var msg = formatter.formatFilterSubscription(sub, Locale.ENGLISH, 2);
@@ -105,5 +105,61 @@ class TelegramMessageFormatterTest {
         assertTrue(msg.html().length() <= TelegramMessageFormatter.MAX_MESSAGE_LENGTH + 20);
         assertTrue(msg.html().startsWith("<b>Title</b>"));
         assertNotNull(msg.replyMarkup());
+    }
+
+    @Test
+    void validatesTelegramSafeUrls() {
+        assertTrue(TelegramMessageFormatter.isTelegramSafeUrl("https://luna.test/view/PRJ-1"));
+        assertTrue(TelegramMessageFormatter.isTelegramSafeUrl("http://tracker.example.com:8080/view/AA-1"));
+        assertTrue(TelegramMessageFormatter.isTelegramSafeUrl("https://1.2.3.4/view/AA-1"));
+
+        assertFalse(TelegramMessageFormatter.isTelegramSafeUrl(null));
+        assertFalse(TelegramMessageFormatter.isTelegramSafeUrl("   "));
+        assertFalse(TelegramMessageFormatter.isTelegramSafeUrl("http://localhost:8081/view/AA-7"));
+        assertFalse(TelegramMessageFormatter.isTelegramSafeUrl("http://sub.localhost/x"));
+        assertFalse(TelegramMessageFormatter.isTelegramSafeUrl("http://127.0.0.1:8081/x"));
+        assertFalse(TelegramMessageFormatter.isTelegramSafeUrl("http://0.0.0.0:8081/x"));
+        assertFalse(TelegramMessageFormatter.isTelegramSafeUrl("http://[::1]:8081/x"));
+        assertFalse(TelegramMessageFormatter.isTelegramSafeUrl("http://10.0.0.5/x"));
+        assertFalse(TelegramMessageFormatter.isTelegramSafeUrl("http://172.16.0.5/x"));
+        assertFalse(TelegramMessageFormatter.isTelegramSafeUrl("http://192.168.1.5/x"));
+        assertFalse(TelegramMessageFormatter.isTelegramSafeUrl("http://169.254.1.1/x"));
+        assertFalse(TelegramMessageFormatter.isTelegramSafeUrl("http://intranet:8080/x"));
+        assertFalse(TelegramMessageFormatter.isTelegramSafeUrl("http://luna.local/x"));
+        assertFalse(TelegramMessageFormatter.isTelegramSafeUrl("javascript:alert(1)"));
+        assertFalse(TelegramMessageFormatter.isTelegramSafeUrl("ftp://example.com"));
+    }
+
+    @Test
+    void omitsUnsafeLocalhostLinksAndButtonsAcrossAllFormatters() {
+        IssueEventType updated = mock(IssueEventType.class);
+        when(updated.getBaseEventTypeId()).thenReturn(IssueEventType.UPDATED_ID);
+        IssueNotificationItem item = new IssueNotificationItem(
+                1L, "core.issue.updated", updated, List.of(), Instant.now(),
+                null, 10L, 1L, "AA-7", "Local issue", "http://localhost:8081/view/AA-7",
+                List.of(), null, null, NotificationDelivery.DIGEST, null, null, null, Map.of());
+
+        var withStatus = formatter.formatIssueEvents(List.of(item), Locale.ENGLISH, true).getFirst();
+        assertFalse(withStatus.html().contains("<a href="));
+        assertTrue(withStatus.html().contains("<b>AA-7</b>"));
+        assertNotNull(withStatus.replyMarkup());
+        assertEquals(1, withStatus.replyMarkup().inlineKeyboard().getFirst().size());
+        assertEquals("st:list:10", withStatus.replyMarkup().inlineKeyboard().getFirst().getFirst().callbackData());
+
+        var withoutStatus = formatter.formatIssueEvents(List.of(item), Locale.ENGLISH, false).getFirst();
+        assertNull(withoutStatus.replyMarkup());
+
+        FilterSubscriptionNotification sub = new FilterSubscriptionNotification(
+                1L, "Local Bugs", 9L, "Bugs", "http://localhost:8081/issues?filter=9", 1,
+                List.of(new FilterSubscriptionNotification.IssueSummary(1L, "BUG-1", "One", "http://192.168.1.10/view/BUG-1")));
+        var subMsg = formatter.formatFilterSubscription(sub, Locale.ENGLISH, 5);
+        assertFalse(subMsg.html().contains("<a href="));
+        assertTrue(subMsg.html().contains("<b>BUG-1</b>"));
+        assertNull(subMsg.replyMarkup());
+
+        var directMsg = formatter.formatDirect(
+                new DirectNotification("p.t", "Title", "Body", "http://localhost:8081/view/AA-7", null, null, null, Map.of()),
+                Locale.ENGLISH);
+        assertNull(directMsg.replyMarkup());
     }
 }

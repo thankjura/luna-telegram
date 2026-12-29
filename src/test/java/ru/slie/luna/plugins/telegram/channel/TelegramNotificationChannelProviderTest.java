@@ -90,7 +90,7 @@ class TelegramNotificationChannelProviderTest {
         when(type.getBaseEventTypeId()).thenReturn(IssueEventType.COMMENTED_ID);
         IssueNotificationItem item = new IssueNotificationItem(
                 1L, "core.issue.commented", type, List.of(), Instant.now(),
-                null, 50L, 1L, "PRJ-50", "Summary", "https://luna.test/browse/PRJ-50",
+                null, 50L, 1L, "PRJ-50", "Summary", "https://luna.test/view/PRJ-50",
                 List.of(), null, null, NotificationDelivery.DIGEST, null, null, null, Map.of());
 
         provider.deliverIssueEvents(user1, List.of(item), new NotificationDeliveryContext("https://luna.test", Locale.ENGLISH, 1));

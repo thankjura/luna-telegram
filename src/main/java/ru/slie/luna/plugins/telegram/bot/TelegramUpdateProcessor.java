@@ -483,7 +483,8 @@ public class TelegramUpdateProcessor {
         if (base == null || base.isBlank() || issueKey == null || issueKey.isBlank()) {
             return null;
         }
-        return base.replaceAll("/+$", "") + "/browse/" + issueKey;
+        String url = base.replaceAll("/+$", "") + "/view/" + issueKey;
+        return TelegramMessageFormatter.isTelegramSafeUrl(url) ? url : null;
     }
 
     private Locale resolveLocale(@Nullable User user, @Nullable TelegramUser tgUser) {

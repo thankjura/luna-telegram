@@ -12,11 +12,14 @@ import ru.slie.luna.plugins.telegram.bot.TelegramModels.InlineKeyboardButton;
 import ru.slie.luna.plugins.telegram.bot.TelegramModels.InlineKeyboardMarkup;
 import ru.slie.luna.user.User;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Formats Luna notifications into Telegram Bot API HTML messages (safe escaping, 4096-char cap).
@@ -26,6 +29,7 @@ public class TelegramMessageFormatter {
     static final int MAX_MESSAGE_LENGTH = 3800;
     private static final int MAX_COMMENT_LENGTH = 600;
     private static final int MAX_FIELD_VALUE_LENGTH = 160;
+    private static final Pattern IPV4_PATTERN = Pattern.compile("\\d{1,3}(?:\\.\\d{1,3}){3}");
 
     private final I18nResolver i18n;
 
@@ -65,7 +69,7 @@ public class TelegramMessageFormatter {
             String issueUrl = last.issueUrl() != null ? last.issueUrl() : first.issueUrl();
 
             if (issueKey != null) {
-                if (issueUrl != null && !deleted) {
+                if (isTelegramSafeUrl(issueUrl) && !deleted) {
                     sb.append("<a href=\"").append(escapeAttr(issueUrl)).append("\"><b>")
                             .append(escapeHtml(issueKey)).append("</b></a>");
                 } else {
@@ -124,7 +128,7 @@ public class TelegramMessageFormatter {
 
             InlineKeyboardMarkup markup = null;
             List<InlineKeyboardButton> row = new ArrayList<>();
-            if (issueUrl != null && !deleted) {
+            if (isTelegramSafeUrl(issueUrl) && !deleted) {
                 row.add(InlineKeyboardButton.urlButton(i18n.getText(locale, "tg.msg.open_issue"), issueUrl));
             }
             if (enableStatusActions && !deleted && last.issueId() != null) {
@@ -162,7 +166,7 @@ public class TelegramMessageFormatter {
             for (int i = 0; i < shown; i++) {
                 FilterSubscriptionNotification.IssueSummary issue = issues.get(i);
                 sb.append("• ");
-                if (issue.url() != null && !issue.url().isBlank()) {
+                if (isTelegramSafeUrl(issue.url())) {
                     sb.append("<a href=\"").append(escapeAttr(issue.url())).append("\"><b>")
                             .append(escapeHtml(issue.key())).append("</b></a>");
                 } else {
@@ -181,7 +185,7 @@ public class TelegramMessageFormatter {
         }
 
         InlineKeyboardMarkup markup = null;
-        if (notification.filterUrl() != null && !notification.filterUrl().isBlank()) {
+        if (isTelegramSafeUrl(notification.filterUrl())) {
             markup = new InlineKeyboardMarkup(List.of(List.of(
                     InlineKeyboardButton.urlButton(i18n.getText(locale, "tg.msg.open_filter"), notification.filterUrl())
             )));
@@ -197,7 +201,7 @@ public class TelegramMessageFormatter {
         sb.append(escapeHtml(notification.message()));
 
         InlineKeyboardMarkup markup = null;
-        if (notification.targetUrl() != null && !notification.targetUrl().isBlank()) {
+        if (isTelegramSafeUrl(notification.targetUrl())) {
             markup = new InlineKeyboardMarkup(List.of(List.of(
                     InlineKeyboardButton.urlButton(i18n.getText(locale, "tg.msg.open_in_luna"), notification.targetUrl())
             )));
@@ -236,6 +240,86 @@ public class TelegramMessageFormatter {
         return first.getDisplayName() != null && !first.getDisplayName().isBlank()
                 ? first.getDisplayName()
                 : (first.getLogin() != null ? first.getLogin() : "");
+    }
+
+    /**
+     * Checks whether a URL is accepted by the Telegram Bot API for inline keyboard buttons and links.
+     * Telegram rejects non-HTTP(S) schemes, localhost, private/loopback IP literals, and single-label hosts.
+     */
+    public static boolean isTelegramSafeUrl(@Nullable String url) {
+        if (url == null || url.isBlank()) {
+            return false;
+        }
+        URI uri;
+        try {
+            uri = new URI(url.trim());
+        } catch (URISyntaxException e) {
+            return false;
+        }
+        String scheme = uri.getScheme();
+        if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))) {
+            return false;
+        }
+        String host = uri.getHost();
+        if (host == null || host.isBlank()) {
+            return false;
+        }
+        host = host.toLowerCase(Locale.ROOT);
+        if (host.startsWith("[") && host.endsWith("]") && host.length() > 2) {
+            host = host.substring(1, host.length() - 1);
+        }
+        if ("localhost".equals(host) || host.endsWith(".localhost")) {
+            return false;
+        }
+        if (host.contains(":")) {
+            return isPublicIpv6Literal(host);
+        }
+        if (IPV4_PATTERN.matcher(host).matches()) {
+            return isPublicIpv4Literal(host);
+        }
+        return host.contains(".") && !host.startsWith(".") && !host.endsWith(".") && !host.endsWith(".local");
+    }
+
+    private static boolean isPublicIpv6Literal(String host) {
+        if ("::1".equals(host)
+                || "0:0:0:0:0:0:0:1".equals(host)
+                || "::".equals(host)
+                || "0:0:0:0:0:0:0:0".equals(host)
+                || host.startsWith("fc")
+                || host.startsWith("fd")
+                || host.startsWith("fe8")
+                || host.startsWith("fe9")
+                || host.startsWith("fea")
+                || host.startsWith("feb")
+                || host.startsWith("::ffff:")
+                || host.startsWith("0:0:0:0:0:ffff:")) {
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean isPublicIpv4Literal(String host) {
+        String[] parts = host.split("\\.");
+        if (parts.length != 4) {
+            return false;
+        }
+        int[] octets = new int[4];
+        for (int i = 0; i < 4; i++) {
+            int val = Integer.parseInt(parts[i]);
+            if (val < 0 || val > 255) {
+                return false;
+            }
+            octets[i] = val;
+        }
+        int a = octets[0];
+        int b = octets[1];
+        return !(a == 0
+                || a == 10
+                || a == 127
+                || (a == 169 && b == 254)
+                || (a == 172 && b >= 16 && b <= 31)
+                || (a == 192 && b == 168)
+                || (a == 100 && b >= 64 && b <= 127));
     }
 
     public static String escapeHtml(@Nullable String value) {

@@ -156,4 +156,37 @@ class TelegramUpdateProcessorTest {
         verify(transitionService, never()).transitIssue(user, issue, 6);
         verify(botClient).answerCallbackQuery(eq(clientCfg), eq("q2"), eq("tg.bot.transition_needs_fields"), eq(true));
     }
+
+    @Test
+    void backButtonRestoresViewUrlForPublicHostAndOmitsItForLocalhost() throws Exception {
+        TelegramUserLinkEntity link = new TelegramUserLinkEntity();
+        link.userId = 10L; link.chatId = 100L;
+        when(linkService.getByChatId(100L)).thenReturn(Optional.of(link));
+        TelegramMessage orig = new TelegramMessage(42L, null, new TelegramChat(100L, "private", null, null, null), "issue", null);
+        TelegramCallbackQuery cbBack = new TelegramCallbackQuery("q3", new TelegramUser(77L, false, "I", null, "ivan", "en"), orig, "st:back:50");
+
+        processor.process(new TelegramUpdate(5L, null, cbBack), clientCfg, cfg);
+        verify(botClient).editMessageReplyMarkup(eq(clientCfg), eq(100L), eq(42L), argThat(markup -> {
+            List<InlineKeyboardButton> row = markup.inlineKeyboard().getFirst();
+            return row.size() == 2
+                    && "https://luna.test/view/PRJ-50".equals(row.getFirst().url())
+                    && "st:list:50".equals(row.get(1).callbackData());
+        }));
+
+        ApplicationProperties localProps = mock(ApplicationProperties.class);
+        when(localProps.getBaseUrl()).thenReturn("http://localhost:8081");
+        I18nResolver i18n = mock(I18nResolver.class);
+        when(i18n.getLocale()).thenReturn(Locale.ENGLISH);
+        when(i18n.getText(any(Locale.class), anyString())).thenAnswer(inv -> inv.getArgument(1));
+        TelegramUpdateProcessor localProcessor = new TelegramUpdateProcessor(
+                mock(TelegramConfigService.class), linkService, botClient, userManager,
+                issueManager, commentManager, transitionService, permManager, authContext, localProps, i18n);
+
+        clearInvocations(botClient);
+        localProcessor.process(new TelegramUpdate(6L, null, cbBack), clientCfg, cfg);
+        verify(botClient).editMessageReplyMarkup(eq(clientCfg), eq(100L), eq(42L), argThat(markup -> {
+            List<InlineKeyboardButton> row = markup.inlineKeyboard().getFirst();
+            return row.size() == 1 && "st:list:50".equals(row.getFirst().callbackData());
+        }));
+    }
 }

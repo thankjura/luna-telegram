@@ -99,7 +99,7 @@ class TelegramBotClientTest {
 
     @Test
     void inlineKeyboardButtonOmitsNullMutuallyExclusiveFields() {
-        InlineKeyboardButton urlBtn = InlineKeyboardButton.urlButton("Open", "https://luna.test/browse/TEST-1");
+        InlineKeyboardButton urlBtn = InlineKeyboardButton.urlButton("Open", "https://luna.test/view/TEST-1");
         JsonNode urlNode = JSON.valueToTree(urlBtn);
         assertTrue(urlNode.has("url"));
         assertFalse(urlNode.has("callback_data"));
