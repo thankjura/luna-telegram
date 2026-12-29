@@ -1,0 +1,74 @@
+key: ${project.groupId}.${project.artifactId}
+routePrefix: telegram
+name:
+  en: "${project.name}"
+  ru: "Интеграция с Telegram"
+version: ${project.version}
+description:
+  en: "${project.description}"
+  ru: "Канал доставки уведомлений в Telegram, подписки на фильтры, комментарии ответом и быстрая смена статусов"
+vendor:
+  name: ${project.organization.name}
+  url: ${project.organization.url}
+resources:
+  - key: messages
+    type: i18n
+    path: messages
+  - key: styles
+    type: css
+    path: frontend/frontend.css
+routes:
+  - routeName: adminTelegramSettings
+    routePath: settings
+    component: frontend/TelegramAdminView.js
+    parent: admin
+  - routeName: profileTelegramSettings
+    routePath: telegram
+    component: frontend/TelegramProfileView.js
+    parent: profileRoot
+scanPackages:
+  - ru.slie.luna.plugins.telegram
+restPackages:
+  - name: Telegram REST
+    packages:
+      - ru.slie.luna.plugins.telegram.rest
+activeDocs:
+  - ru.slie.luna.plugins.telegram.db.TelegramConfigEntity
+  - ru.slie.luna.plugins.telegram.db.TelegramUserLinkEntity
+  - ru.slie.luna.plugins.telegram.db.TelegramLinkTokenEntity
+  - ru.slie.luna.plugins.telegram.db.TelegramMessageLinkEntity
+notificationChannelProviders:
+  - key: telegramChannelProvider
+    name:
+      en: "Telegram notification channel"
+      ru: "Канал уведомлений Telegram"
+    description:
+      en: "Delivers issue events, filter subscriptions, and direct notifications via Telegram Bot API"
+      ru: "Доставляет события по задачам, подписки на фильтры и прямые уведомления через Telegram Bot API"
+    className: ru.slie.luna.plugins.telegram.channel.TelegramNotificationChannelProvider
+components:
+  - key: telegramPollingRunner
+    name:
+      en: "Telegram bot update polling"
+      ru: "Опрос обновлений Telegram-бота"
+    description:
+      en: "Polls Telegram Bot API for incoming /start links, reply comments, and status button clicks"
+      ru: "Опрашивает Telegram Bot API для привязки аккаунтов (/start), комментариев ответом и кнопок статуса"
+    className: ru.slie.luna.plugins.telegram.bot.TelegramPollingRunner
+webItems:
+  - key: telegramAdminWebItem
+    name:
+      en: "Telegram"
+      ru: "Telegram"
+    description:
+      en: "Administration settings for Telegram bot integration"
+      ru: "Настройки интеграции с Telegram-ботом в администрировании"
+    className: ru.slie.luna.plugins.telegram.web.TelegramAdminWebItem
+  - key: telegramProfileWebItem
+    name:
+      en: "Telegram"
+      ru: "Telegram"
+    description:
+      en: "Personal Telegram account link and notification settings"
+      ru: "Привязка личного аккаунта Telegram и настройки уведомлений"
+    className: ru.slie.luna.plugins.telegram.web.TelegramProfileWebItem
